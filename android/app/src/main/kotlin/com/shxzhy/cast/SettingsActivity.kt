@@ -44,6 +44,7 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             CastTheme {
                 var quality by remember { mutableStateOf(prefs.qualityPreset) }
+                var compatibilityMode by remember { mutableStateOf(prefs.compatibilityMode) }
                 var isBatteryExempt by remember { mutableStateOf(isIgnoringBatteryOptimizations()) }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -52,6 +53,7 @@ class SettingsActivity : ComponentActivity() {
 
                 SettingsScreen(
                     quality = quality,
+                    compatibilityMode = compatibilityMode,
                     isBatteryExempt = isBatteryExempt,
                     checkingUpdate = checkingUpdate,
                     versionLabel = BuildConfig.VERSION_NAME,
@@ -60,6 +62,13 @@ class SettingsActivity : ComponentActivity() {
                         quality = next
                         if (CastController.uiState.value.status == CastStatus.CASTING) {
                             showToast("画质已保存，将在下次投屏时生效")
+                        }
+                    },
+                    onToggleCompatibilityMode = { next ->
+                        prefs.compatibilityMode = next
+                        compatibilityMode = next
+                        if (CastController.uiState.value.status == CastStatus.CASTING) {
+                            showToast("兼容模式已保存，将在下次投屏时生效")
                         }
                     },
                     onRequestBatteryExemption = ::requestBatteryExemption,

@@ -33,6 +33,7 @@ data class CastSessionParams(
     val micEnabled: Boolean,
     val systemAudio: Boolean,
     val quality: QualityPreset,
+    val compatibilityMode: Boolean,
     val iceServers: List<IceServerConfig>,
 )
 
@@ -106,6 +107,14 @@ class CastMediaEngine(
         scope.launch(rtcDispatcher) {
             stateMutex.withLock {
                 startSessionLocked(params)
+            }
+        }
+    }
+
+    fun switchToSoftwareVideo() {
+        scope.launch(rtcDispatcher) {
+            stateMutex.withLock {
+                transport.fallbackToSoftwareVideo()
             }
         }
     }
@@ -225,6 +234,7 @@ class CastMediaEngine(
                 sessionId = params.sessionId,
                 source = params.source,
                 quality = params.quality,
+                compatibilityMode = params.compatibilityMode,
                 iceServers = params.iceServers,
             ),
             videoTrack = videoTrack,

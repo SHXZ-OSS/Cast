@@ -169,15 +169,20 @@ private class QrFrameAnalyzer(private val onQrText: (String) -> Unit) : ImageAna
     private val reader = MultiFormatReader().apply {
         setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
     }
+    private var yuvBuffer = ByteArray(0)
 
     override fun analyze(image: ImageProxy) {
         try {
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
+            val remaining = buffer.remaining()
+            if (remaining <= 0) return
+            if (yuvBuffer.size < remaining) {
+                yuvBuffer = ByteArray(remaining)
+            }
+            buffer.get(yuvBuffer, 0, remaining)
             val source = PlanarYUVLuminanceSource(
-                bytes,
+                yuvBuffer,
                 plane.rowStride,
                 image.height,
                 0,

@@ -100,6 +100,42 @@ const VIDEO_CODEC_PRIORITY: Record<string, number> = {
 };
 
 // 将浏览器视频协商顺序调整为优先 H.264（跨平台硬件编解码覆盖最好），保留 VP9/VP8/AV1 及 RTX 兜底
+// 切换到非 H264 编码（优先 VP8），用于浏览器无法解码发送端 H264 流时的回退协商
+export function applySoftwareVideoCodecs(pc: RTCPeerConnection): boolean {
+  const capabilities =
+    typeof RTCRtpSender !== "undefined" &&
+    typeof RTCRtpSender.getCapabilities === "function"
+      ? RTCRtpSender.getCapabilities("video")
+      : null;
+  if (!capabilities?.codecs?.length) return false;
+  const codecs = capabilities.codecs as Array<RTCRtpCodec & { payloadType?: number }>;
+  const vp8 = codecs.filter((codec) => codec.mimeType.toLowerCase() === "video/vp8");
+  if (vp8.length === 0) return false;
+  const vp8PayloadTypes = new Set(
+    vp8
+      .map((codec) => codec.payloadType)
+      .filter((payloadType): payloadType is number => typeof payloadType === "number"),
+  );
+  const rtx = codecs.filter((codec) => {
+    if (codec.mimeType.toLowerCase() !== "video/rtx") return false;
+    const match = /apt=(\d+)/.exec(codec.sdpFmtpLine ?? "");
+    return match !== null && vp8PayloadTypes.has(Number(match[1]));
+  });
+  const preferred = [...vp8, ...rtx];
+  let applied = false;
+  for (const transceiver of pc.getTransceivers()) {
+    const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track?.kind;
+    if (kind !== "video" || typeof transceiver.setCodecPreferences !== "function") {
+      continue;
+    }
+    try {
+      transceiver.setCodecPreferences(preferred);
+      applied = true;
+    } catch {}
+  }
+  return applied;
+}
+
 export function applyPreferredVideoCodecs(
   pc: RTCPeerConnection,
   role: "sender" | "receiver",

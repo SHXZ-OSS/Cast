@@ -199,9 +199,6 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.webrtc.android)
   implementation(libs.okhttp)
-  implementation(libs.altcha) {
-    exclude(group = "org.json", module = "json")
-  }
 
   implementation(libs.androidx.camera.camera2)
   implementation(libs.androidx.camera.lifecycle)

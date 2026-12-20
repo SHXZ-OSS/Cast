@@ -6,7 +6,7 @@
 
 - **服务端（根目录）**：Go 1.27、Gin、go-oidc/v3、golang-jwt/v5、gorilla/websocket、altcha-lib-go/v2、zap
 - **前端 (`web/`)**：React 19、TypeScript 7、Tailwind CSS v4、shadcn/ui、Vite+ (`vp`)、altcha、qrcode.react
-- **Android 发射端 (`android/`)**：Kotlin、Jetpack Compose、Material 3 Expressive (`1.5.0`)、webrtc-sdk (`io.github.webrtc-sdk:android`)、OkHttp、org.altcha:altcha、CameraX + ZXing、detekt 2.0
+- **Android 发射端 (`android/`)**：Kotlin、Jetpack Compose、Material 3 Expressive (`1.5.0`)、webrtc-sdk (`io.github.webrtc-sdk:android`)、OkHttp、内置 ALTCHA v2 求解器、CameraX + ZXing、detekt 2.0
 
 ## 代码结构
 

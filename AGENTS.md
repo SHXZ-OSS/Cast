@@ -8,7 +8,7 @@ Cast (`慧云快投`) is a lightweight wireless screen-casting system for classr
 
 - Backend (repo root): Go 1.27, Gin, `go-oidc/v3`, `golang-jwt/v5`, `gorilla/websocket`, `altcha-lib-go/v2`, zap (Go module: `github.com/SHXZ-OSS/Cast`)
 - Frontend (`web/`): React 19, TypeScript 7, Tailwind CSS v4, shadcn/ui, Vite+ (`vp`), `altcha`, `qrcode.react`, `sonner`
-- Android (`android/`): Kotlin, Jetpack Compose, Material 3 Expressive (`1.5.0`), `io.github.webrtc-sdk:android` (`org.webrtc.*`), OkHttp, `org.altcha:altcha`, CameraX + ZXing, detekt 2.0
+- Android (`android/`): Kotlin, Jetpack Compose, Material 3 Expressive (`1.5.0`), `io.github.webrtc-sdk:android` (`org.webrtc.*`), OkHttp, built-in ALTCHA v2 solver, CameraX + ZXing, detekt 2.0
 
 **Privacy**: This is an internal school repository. Do not share code or secrets externally.
 
@@ -104,10 +104,10 @@ Middleware order in `api/routes/routes.go`: `BasePathMiddleware` → `SecurityHe
 
 - Receiver endpoint: `GET /api/ws/receive?require_approval=...&label=...` (requires `ReceiverAuthMiddleware`).
   - Server → Receiver: `room:ready`, `room:updated`, `cast:request`, `cast:request_cancelled`, `cast:accepted` (with session-scoped `ice_servers`), `signal:offer`, `signal:candidate`, `cast:meta`, `cast:ended`, `cast:error`, `pong`.
-  - Receiver → Server: `room:set_approval`, `room:set_name`, `room:refresh_code`, `cast:approve`, `cast:reject`, `cast:kick`, `signal:answer`, `signal:candidate`, `ping`.
+  - Receiver → Server: `room:set_approval`, `room:set_name`, `room:refresh_code`, `cast:approve`, `cast:reject`, `cast:kick`, `signal:answer`, `signal:candidate`, `cast:request_software_video`, `ping`.
 - Sender endpoint: `GET /api/ws/send` (no OIDC auth; gated by `cast:join` ALTCHA v2 `challenge_payload`).
   - Sender → Server: `cast:join`, `cast:stop`, `signal:offer`, `signal:candidate`, `cast:meta`, `ping`.
-  - Server → Sender: `cast:waiting_approval`, `cast:accepted` (with session-scoped `ice_servers`), `signal:answer`, `signal:candidate`, `cast:rejected`, `cast:ended`, `cast:error`, `pong`.
+  - Server → Sender: `cast:waiting_approval`, `cast:accepted` (with session-scoped `ice_servers`), `signal:answer`, `signal:candidate`, `cast:request_software_video`, `cast:rejected`, `cast:ended`, `cast:error`, `pong`.
 
 ### Android Threading & Media Lifecycle
 

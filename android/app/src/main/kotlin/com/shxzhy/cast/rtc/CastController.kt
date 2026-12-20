@@ -77,6 +77,7 @@ object CastController {
         micEnabled: Boolean,
         systemAudioEnabled: Boolean,
         quality: QualityPreset,
+        compatibilityMode: Boolean,
         projectionCode: Int = Activity.RESULT_CANCELED,
         projectionData: Intent? = null,
     ) {
@@ -88,6 +89,7 @@ object CastController {
             putExtra(CastForegroundService.EXTRA_MIC_ENABLED, micEnabled)
             putExtra(CastForegroundService.EXTRA_SYSTEM_AUDIO_ENABLED, systemAudioEnabled)
             putExtra(CastForegroundService.EXTRA_QUALITY, quality.name)
+            putExtra(CastForegroundService.EXTRA_COMPATIBILITY_MODE, compatibilityMode)
             putExtra(CastForegroundService.EXTRA_PROJECTION_CODE, projectionCode)
             if (projectionData != null) {
                 putExtra(CastForegroundService.EXTRA_PROJECTION_DATA, projectionData)

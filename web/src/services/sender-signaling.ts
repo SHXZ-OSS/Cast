@@ -56,6 +56,9 @@ export function createSenderSocket(options: SenderSocketOptions): SignalingSocke
             void media.handleCandidate(msg.session_id, msg.candidate);
           }
           break;
+        case "cast:request_software_video":
+          void media.fallbackToSoftwareVideo();
+          break;
         case "cast:rejected":
           handlers.onRejected(msg.message);
           break;

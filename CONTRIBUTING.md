@@ -163,7 +163,7 @@ api/routes
 - `services/cast.Hub` 维护全部在线接收端（`rooms`）与发射端映射（`senders`）。
 - 每个房间同一时刻最多只有一个 `Active` 会话与一个 `Pending` 待确认请求（30 秒审批超时）。
 - 仅在会话确认（`cast:accepted`）时，调用 `rtc.ICEServers("r-"+sess.ID)` 与 `rtc.ICEServers("s-"+sess.ID)` 分别为接收端和发射端签发短期 coturn `use-auth-secret`（HMAC-SHA1）临时凭据；不在 `room:ready` 阶段提前暴露 TURN 凭据。
-- `services/cast/relay.go` 仅做 `signal:offer`、`signal:answer`、`signal:candidate` 与 `cast:meta` 转发，并维护统计计数与活跃时间戳。
+- `services/cast/relay.go` 仅做 `signal:offer`、`signal:answer`、`signal:candidate`、`cast:meta` 与 `cast:request_software_video` 转发，并维护统计计数与活跃时间戳。接收端检测到视频解码停滞时发送 `cast:request_software_video`，发射端通过 `RtpTransceiver.setCodecPreferences` 切到 VP8 软件编码并重新协商 SDP。
 
 ### 6. 日志、审计与 Android 更新存储
 

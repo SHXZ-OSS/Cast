@@ -2,9 +2,11 @@ package com.shxzhy.cast.rtc
 
 import android.content.Context
 import android.graphics.Matrix
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Size
+import android.view.Display
 import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -37,6 +39,9 @@ class CastCameraCapturer(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mainExecutor = ContextCompat.getMainExecutor(context)
+    private val displayManager = context.getSystemService(DisplayManager::class.java)
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var lastDisplayRotation = Surface.ROTATION_0
     private var lifecycleOwner: ServiceLifecycleOwner? = null
 
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
@@ -97,7 +102,10 @@ class CastCameraCapturer(
         disposed = true
         active = false
         stopHelperListening()
-        runOnMainBlocking { unbindCameraOnMain(destroyLifecycle = true) }
+        runOnMainBlocking {
+            unregisterDisplayListener()
+            unbindCameraOnMain(destroyLifecycle = true)
+        }
         surfaceTextureHelper = null
         capturerObserver = null
     }
@@ -148,6 +156,9 @@ class CastCameraCapturer(
         val observer = capturerObserver ?: return
         if (!helper.handler.looper.thread.isAlive) return
 
+        ensureDisplayListener()
+        val rotation = currentDisplayRotation()
+        lastDisplayRotation = rotation
         runCatching { provider.unbindAll() }
 
         val resolutionSelector = ResolutionSelector.Builder()
@@ -162,7 +173,7 @@ class CastCameraCapturer(
         val preview = Preview.Builder()
             .setResolutionSelector(resolutionSelector)
             .setDynamicRange(DynamicRange.SDR)
-            .setTargetRotation(Surface.ROTATION_0)
+            .setTargetRotation(rotation)
             .build()
 
         val selector = if (useFront) {
@@ -188,12 +199,42 @@ class CastCameraCapturer(
         }.getOrNull() ?: return
 
         sensorOrientation = camera.cameraInfo.sensorRotationDegrees
-        frameRotationDegrees = camera.cameraInfo.getSensorRotationDegrees(Surface.ROTATION_0)
+        frameRotationDegrees = camera.cameraInfo.getSensorRotationDegrees(rotation)
         boundCamera = camera
         currentZoom = 1f
         camera.cameraControl.setZoomRatio(1f)
         onFacingChanged(useFront)
         onMirrorChanged(useFront && frontMirrored)
+    }
+
+    private fun currentDisplayRotation(): Int =
+        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+
+    private fun ensureDisplayListener() {
+        if (displayListener != null) return
+        val manager = displayManager ?: return
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) = Unit
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != Display.DEFAULT_DISPLAY) return
+                val rotation = currentDisplayRotation()
+                if (rotation != lastDisplayRotation) {
+                    lastDisplayRotation = rotation
+                    bindCameraOnMain()
+                }
+            }
+        }
+        manager.registerDisplayListener(listener, mainHandler)
+        displayListener = listener
+    }
+
+    private fun unregisterDisplayListener() {
+        val listener = displayListener ?: return
+        displayListener = null
+        displayManager?.unregisterDisplayListener(listener)
     }
 
     private fun attachSurfaceRequest(request: SurfaceRequest, observer: CapturerObserver) {

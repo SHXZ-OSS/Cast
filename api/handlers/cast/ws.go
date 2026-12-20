@@ -161,7 +161,7 @@ func ReceiveWS(c *gin.Context) {
 			castsvc.Global.RejectCast(room, msg.SessionID, msg.Reason)
 		case "cast:kick":
 			castsvc.Global.KickCast(room, msg.SessionID, msg.Reason)
-		case "signal:answer", "signal:candidate":
+		case "signal:answer", "signal:candidate", "cast:request_software_video":
 			castsvc.Global.RelayFromReceiver(room, msg)
 		}
 	}

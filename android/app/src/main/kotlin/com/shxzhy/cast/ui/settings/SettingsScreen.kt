@@ -37,10 +37,12 @@ import com.shxzhy.cast.data.QualityPreset
 @Composable
 fun SettingsScreen(
     quality: QualityPreset,
+    compatibilityMode: Boolean,
     isBatteryExempt: Boolean,
     checkingUpdate: Boolean,
     versionLabel: String,
     onSelectQuality: (QualityPreset) -> Unit,
+    onToggleCompatibilityMode: (Boolean) -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onCheckUpdate: () -> Unit,
     onShareLogs: () -> Unit,
@@ -93,8 +95,15 @@ fun SettingsScreen(
                     SettingsRow(
                         title = "画面质量",
                         summary = quality.label,
-                        position = SettingsRowPosition.SINGLE,
+                        position = SettingsRowPosition.FIRST,
                         onClick = { showQualityPicker = true },
+                    )
+                    SettingsSwitchRow(
+                        title = "兼容模式",
+                        supporting = "使用 VP8 软件编码，避免部分设备画面黑屏",
+                        checked = compatibilityMode,
+                        onCheckedChange = onToggleCompatibilityMode,
+                        position = SettingsRowPosition.LAST,
                     )
                 }
 

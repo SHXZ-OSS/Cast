@@ -22,6 +22,12 @@ class CastPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_SYSTEM_AUDIO, value).apply()
         }
 
+    var compatibilityMode: Boolean
+        get() = prefs.getBoolean(KEY_COMPATIBILITY_MODE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_COMPATIBILITY_MODE, value).apply()
+        }
+
     var micEnabled: Boolean
         get() = prefs.getBoolean(KEY_MIC_ENABLED, false)
         set(value) {
@@ -44,6 +50,7 @@ class CastPreferences(context: Context) {
         private const val KEY_QUALITY = "quality"
         private const val KEY_SYSTEM_AUDIO = "system_audio"
         private const val KEY_MIC_ENABLED = "mic_enabled"
+        private const val KEY_COMPATIBILITY_MODE = "compatibility_mode"
         private const val KEY_USE_FRONT_CAMERA = "use_front_camera"
         private const val KEY_FRONT_CAMERA_MIRRORED = "front_camera_mirrored"
 

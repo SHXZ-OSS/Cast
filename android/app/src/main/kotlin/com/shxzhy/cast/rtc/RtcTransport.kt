@@ -41,6 +41,7 @@ internal data class RtcSessionConfig(
     val sessionId: String,
     val source: CastSource,
     val quality: QualityPreset,
+    val compatibilityMode: Boolean,
     val iceServers: List<IceServerConfig>,
 )
 
@@ -68,6 +69,7 @@ internal class RtcTransport(
     private var currentSource: CastSource = CastSource.SCREEN
     private var currentQuality: QualityPreset = QualityPreset.FHD30
     private var iceRestartAttempts: Int = 0
+    private var softwareVideoFallbackUsed = false
 
     private var connected = false
     private var remoteDescriptionSet = false
@@ -128,8 +130,46 @@ internal class RtcTransport(
             audioSender = transceiver?.sender
         }
 
+        if (config.compatibilityMode && preferVp8Codec(pc)) {
+            softwareVideoFallbackUsed = true
+        }
         armConnectTimeout(config.sessionId)
         createAndSendOffer(config.sessionId)
+    }
+
+    // 接收端无法解码当前视频流时，切换到 VP8 并重新协商 SDP
+    fun fallbackToSoftwareVideo() {
+        val pc = peerConnection ?: return
+        if (sessionId.isEmpty() || softwareVideoFallbackUsed) return
+        if (!preferVp8Codec(pc)) return
+        softwareVideoFallbackUsed = true
+        createAndSendOffer(sessionId)
+    }
+
+    private fun preferVp8Codec(pc: PeerConnection): Boolean {
+        val transceiver = pc.transceivers.firstOrNull {
+            it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
+        } ?: return false
+        val codecs = ensureFactory()
+            .getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)
+            .codecs
+        val vp8 = codecs.filter { codec ->
+            codec.mimeType.orEmpty().equals("video/VP8", ignoreCase = true) ||
+                codec.name.orEmpty().equals("VP8", ignoreCase = true)
+        }
+        val vp8Payload = vp8.firstOrNull()?.preferredPayloadType
+        val rtx = codecs.filter { codec ->
+            vp8Payload != null &&
+                (
+                    codec.mimeType.orEmpty().equals("video/rtx", ignoreCase = true) ||
+                        codec.name.orEmpty().equals("rtx", ignoreCase = true)
+                    ) &&
+                codec.parameters?.get("apt") == vp8Payload.toString()
+        }
+        val preferred = vp8 + rtx
+        if (preferred.isEmpty()) return false
+        val result = runCatching { transceiver.setCodecPreferences(preferred) }.getOrNull()
+        return result != null && result.isSuccess
     }
 
     fun handleAnswer(sessionId: String, sdpElement: JsonElement) {
@@ -263,6 +303,7 @@ internal class RtcTransport(
 
     private fun resetSession() {
         sessionId = ""
+        softwareVideoFallbackUsed = false
         connected = false
         iceRestartAttempts = 0
         remoteDescriptionSet = false

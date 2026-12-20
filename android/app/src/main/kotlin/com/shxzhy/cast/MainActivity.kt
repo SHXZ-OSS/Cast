@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     micEnabled = input.micEnabled,
                     systemAudioEnabled = input.systemAudioEnabled,
                     quality = input.quality,
+                    compatibilityMode = CastPreferences(this).compatibilityMode,
                     projectionCode = result.resultCode,
                     projectionData = result.data,
                 )
@@ -243,6 +244,7 @@ class MainActivity : ComponentActivity() {
                 micEnabled = input.micEnabled,
                 systemAudioEnabled = false,
                 quality = input.quality,
+                compatibilityMode = CastPreferences(this).compatibilityMode,
                 projectionCode = Activity.RESULT_CANCELED,
                 projectionData = null,
             )

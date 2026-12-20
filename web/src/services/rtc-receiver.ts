@@ -2,6 +2,10 @@ import { RtcSession } from "@/services/rtc-common";
 import { applyPreferredVideoCodecs, injectAudioOpusSdp } from "@/services/sdp";
 import type { IceServerConfig, SignalingEnvelope, TransportMode } from "@/types/cast";
 
+const DECODE_WATCHDOG_INTERVAL_MS = 1000;
+const DECODE_STALL_THRESHOLD_TICKS = 4;
+const DECODE_WATCHDOG_MAX_TICKS = 30;
+
 interface ReceiverMediaCallbacks {
   sendSignal: (msg: SignalingEnvelope) => void;
   onStream: (stream: MediaStream | null) => void;
@@ -15,6 +19,10 @@ export class CastReceiverMedia {
   private readonly rtc: RtcSession;
   private remoteStream: MediaStream | null = null;
   private streamPublished = false;
+  private decodeWatchdog: number | null = null;
+  private watchdogSessionId = "";
+  private decodeStallTicks = 0;
+  private softwareFallbackRequested = false;
 
   constructor(callbacks: ReceiverMediaCallbacks) {
     this.callbacks = callbacks;
@@ -67,6 +75,7 @@ export class CastReceiverMedia {
         session_id: sessionId,
         sdp: pc.localDescription?.toJSON() ?? answer,
       });
+      this.ensureDecodeWatchdog(sessionId);
     } catch {
       this.rtc.handleRecovery("响应媒体协商失败");
     }
@@ -80,6 +89,7 @@ export class CastReceiverMedia {
   }
 
   stop(): void {
+    this.stopDecodeWatchdog();
     this.rtc.close();
     this.remoteStream = null;
     this.streamPublished = false;
@@ -89,5 +99,64 @@ export class CastReceiverMedia {
 
   async getStats(): Promise<RTCStatsReport | null> {
     return this.rtc.getStats();
+  }
+
+  private ensureDecodeWatchdog(sessionId: string): void {
+    if (this.decodeWatchdog !== null) return;
+    this.watchdogSessionId = sessionId;
+    this.decodeStallTicks = 0;
+    this.decodeWatchdog = window.setInterval(() => {
+      void this.checkVideoDecode(this.watchdogSessionId);
+    }, DECODE_WATCHDOG_INTERVAL_MS);
+  }
+
+  private stopDecodeWatchdog(): void {
+    if (this.decodeWatchdog !== null) {
+      window.clearInterval(this.decodeWatchdog);
+      this.decodeWatchdog = null;
+    }
+    this.watchdogSessionId = "";
+    this.decodeStallTicks = 0;
+    this.softwareFallbackRequested = false;
+  }
+
+  private async checkVideoDecode(sessionId: string): Promise<void> {
+    if (!this.rtc.isActiveFor(sessionId)) return;
+    const report = await this.rtc.getStats();
+    if (!report) return;
+    let found = false;
+    let framesDecoded: number | null = null;
+    let bytesReceived = 0;
+    report.forEach((raw) => {
+      const entry = raw as Record<string, unknown>;
+      if (entry.type !== "inbound-rtp" || entry.kind !== "video") return;
+      found = true;
+      if (typeof entry.framesDecoded === "number") {
+        framesDecoded = entry.framesDecoded;
+      }
+      if (typeof entry.bytesReceived === "number") {
+        bytesReceived = entry.bytesReceived;
+      }
+    });
+    if (!found || framesDecoded === null) return;
+    if (framesDecoded > 0) {
+      this.stopDecodeWatchdog();
+      return;
+    }
+    if (bytesReceived <= 0) return;
+    this.decodeStallTicks += 1;
+    if (
+      !this.softwareFallbackRequested &&
+      this.decodeStallTicks >= DECODE_STALL_THRESHOLD_TICKS
+    ) {
+      this.softwareFallbackRequested = true;
+      this.callbacks.sendSignal({
+        type: "cast:request_software_video",
+        session_id: sessionId,
+      });
+    }
+    if (this.decodeStallTicks >= DECODE_WATCHDOG_MAX_TICKS) {
+      this.stopDecodeWatchdog();
+    }
   }
 }

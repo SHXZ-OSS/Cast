@@ -2,6 +2,7 @@ import { getQualityConstraints } from "@/services/media";
 import { RtcSession } from "@/services/rtc-common";
 import {
   applyPreferredVideoCodecs,
+  applySoftwareVideoCodecs,
   injectAudioOpusSdp,
   injectVideoBitrateSdp,
 } from "@/services/sdp";
@@ -24,6 +25,7 @@ export class CastSenderMedia {
   private readonly rtc: RtcSession;
   private sessionId = "";
   private quality: QualityPreset = "1080p30";
+  private softwareVideoFallbackUsed = false;
   private isScreenSource = true;
   private videoSender: RTCRtpSender | null = null;
   private audioSender: RTCRtpSender | null = null;
@@ -49,6 +51,7 @@ export class CastSenderMedia {
   ): Promise<void> {
     this.stopTransportOnly();
     this.sessionId = sessionId;
+    this.softwareVideoFallbackUsed = false;
     this.quality = quality;
     this.isScreenSource = isScreenSource;
 
@@ -76,6 +79,14 @@ export class CastSenderMedia {
     applyPreferredVideoCodecs(pc, "sender");
 
     await this.sendOffer(sessionId);
+  }
+
+  async fallbackToSoftwareVideo(): Promise<void> {
+    if (this.softwareVideoFallbackUsed || !this.sessionId) return;
+    const pc = this.rtc.peerConnection;
+    if (!pc || !applySoftwareVideoCodecs(pc)) return;
+    this.softwareVideoFallbackUsed = true;
+    await this.sendOffer(this.sessionId);
   }
 
   async handleAnswer(sessionId: string, sdp: RTCSessionDescriptionInit): Promise<void> {

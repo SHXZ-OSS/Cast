@@ -53,6 +53,7 @@ class CastForegroundService : Service() {
     private var activeSessionId: String = ""
     private var activeQuality: QualityPreset = QualityPreset.FHD30
     private var activeSystemAudio: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    private var activeCompatibilityMode: Boolean = false
 
     val eglContext: EglBase.Context?
         get() = mediaEngine?.eglContext
@@ -151,15 +152,24 @@ class CastForegroundService : Service() {
     fun switchToScreen(resultCode: Int, data: Intent?) {
         serviceScope.launch {
             val state = CastController.uiState.value
+            val keepCameraType = state.source == CastSource.CAMERA
+            // Android 14+ 要求先以 mediaProjection 前台类型运行，才能调用 getMediaProjection
+            promoteForeground(
+                CastSource.SCREEN,
+                state.micEnabled,
+                state.systemAudioEnabled,
+                keepCameraType = keepCameraType,
+            )
             if (mediaEngine?.hasMediaProjection() != true && resultCode == Activity.RESULT_OK && data != null) {
                 obtainAndAttachProjection(resultCode, data)
             }
             if (mediaEngine?.hasMediaProjection() != true) {
+                promoteForeground(state.source, state.micEnabled, state.systemAudioEnabled)
                 CastController.updateState { it.copy(errorMessage = "未获取屏幕共享权限") }
                 return@launch
             }
-            promoteForeground(CastSource.SCREEN, state.micEnabled, state.systemAudioEnabled)
             mediaEngine?.switchSource(CastSource.SCREEN)
+            promoteForeground(CastSource.SCREEN, state.micEnabled, state.systemAudioEnabled)
             CastController.updateState {
                 it.copy(
                     source = CastSource.SCREEN,
@@ -197,6 +207,7 @@ class CastForegroundService : Service() {
         val micEnabled: Boolean,
         val systemAudioEnabled: Boolean,
         val quality: QualityPreset,
+        val compatibilityMode: Boolean,
         val projectionCode: Int,
         val projectionData: Intent?,
     )
@@ -222,6 +233,7 @@ class CastForegroundService : Service() {
             quality = QualityPreset.entries.firstOrNull {
                 it.name == intent.getStringExtra(EXTRA_QUALITY)
             } ?: QualityPreset.FHD30,
+            compatibilityMode = intent.getBooleanExtra(EXTRA_COMPATIBILITY_MODE, false),
             projectionCode = intent.getIntExtra(EXTRA_PROJECTION_CODE, Activity.RESULT_CANCELED),
             projectionData = projectionData,
         )
@@ -234,6 +246,7 @@ class CastForegroundService : Service() {
         val params = parseStartParams(intent)
         activeQuality = params.quality
         activeSystemAudio = params.systemAudioEnabled
+        activeCompatibilityMode = params.compatibilityMode
         promoteForeground(params.source, params.micEnabled, params.systemAudioEnabled)
         registerNetworkCallback()
 
@@ -325,6 +338,7 @@ class CastForegroundService : Service() {
             "cast:waiting_approval" -> handleWaitingApproval(msg)
             "cast:accepted" -> handleCastAccepted(msg)
             "signal:answer", "signal:candidate" -> handleRtcSignal(msg)
+            "cast:request_software_video" -> handleSoftwareVideoRequest(msg)
             "cast:rejected" -> finishWithError(msg.message ?: "接收端拒绝了投屏请求")
             "cast:ended" -> handleCastEnded(msg)
             "cast:error" -> finishWithError(msg.message ?: "投屏失败")
@@ -340,6 +354,12 @@ class CastForegroundService : Service() {
             )
         }
         updateNotification()
+    }
+
+    private fun handleSoftwareVideoRequest(msg: SignalingEnvelope) {
+        val sid = msg.sessionId
+        if (sid != null && sid != activeSessionId) return
+        mediaEngine?.switchToSoftwareVideo()
     }
 
     private fun handleRtcSignal(msg: SignalingEnvelope) {
@@ -378,6 +398,7 @@ class CastForegroundService : Service() {
                 micEnabled = state.micEnabled,
                 systemAudio = activeSystemAudio,
                 quality = activeQuality,
+                compatibilityMode = activeCompatibilityMode,
                 iceServers = msg.iceServers.orEmpty(),
             ),
         )
@@ -509,7 +530,12 @@ class CastForegroundService : Service() {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             hasRecordAudioPermission()
 
-    private fun promoteForeground(source: CastSource, micEnabled: Boolean, systemAudioEnabled: Boolean) {
+    private fun promoteForeground(
+        source: CastSource,
+        micEnabled: Boolean,
+        systemAudioEnabled: Boolean,
+        keepCameraType: Boolean = false,
+    ) {
         val notification = buildCastNotification(this)
         val effectiveAudio = (micEnabled && hasRecordAudioPermission()) ||
             isSystemAudioEffective(source, systemAudioEnabled)
@@ -517,7 +543,9 @@ class CastForegroundService : Service() {
         if (source == CastSource.SCREEN || mediaEngine?.hasMediaProjection() == true) {
             fgType = fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
-        if (source == CastSource.CAMERA && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if ((source == CastSource.CAMERA || keepCameraType) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        ) {
             fgType = fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
         if (effectiveAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -544,6 +572,7 @@ class CastForegroundService : Service() {
         const val EXTRA_MIC_ENABLED = "mic_enabled"
         const val EXTRA_SYSTEM_AUDIO_ENABLED = "system_audio_enabled"
         const val EXTRA_QUALITY = "quality"
+        const val EXTRA_COMPATIBILITY_MODE = "compatibility_mode"
         const val EXTRA_PROJECTION_CODE = "projection_code"
         const val EXTRA_PROJECTION_DATA = "projection_data"
 

@@ -40,13 +40,15 @@ internal open class SimplePeerConnectionObserver : PeerConnection.Observer {
     override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) = Unit
 }
 
-// 优先暴露硬件编码器（如 H.264 零拷贝纹理编码），不可用时自动回退软件编码
+// H.264/H.265 优先硬件编码并回退软件，VP8/VP9 固定走软件编码作为兼容回退
 private class HardwareFirstVideoEncoderFactory(eglContext: EglBase.Context) : VideoEncoderFactory {
     private val hardware = HardwareVideoEncoderFactory(eglContext, true, true)
     private val software = SoftwareVideoEncoderFactory()
 
     override fun createEncoder(info: VideoCodecInfo): VideoEncoder? {
-        val hw = hardware.createEncoder(info)
+        val hardwareEligible = info.name.startsWith("H264", ignoreCase = true) ||
+            info.name.startsWith("H265", ignoreCase = true)
+        val hw = if (hardwareEligible) hardware.createEncoder(info) else null
         val sw = software.createEncoder(info)
         return when {
             hw != null && sw != null -> VideoEncoderFallback(sw, hw)
