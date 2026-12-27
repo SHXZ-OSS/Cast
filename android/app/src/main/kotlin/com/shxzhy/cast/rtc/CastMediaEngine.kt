@@ -70,7 +70,12 @@ class CastMediaEngine(
         audioBufferDispatcher = captureController.audioBufferDispatcher,
         callbacks = RtcTransportCallbacks(
             sendSignal = callbacks.sendSignal,
-            onTransportChanged = callbacks.onTransportChanged,
+            onTransportChanged = { mode ->
+                if (mode == TransportMode.CONNECTED) {
+                    captureController.requestScreenRefreshFrame()
+                }
+                callbacks.onTransportChanged(mode)
+            },
             onError = callbacks.onError,
         ),
     )
@@ -115,6 +120,7 @@ class CastMediaEngine(
         scope.launch(rtcDispatcher) {
             stateMutex.withLock {
                 transport.fallbackToSoftwareVideo()
+                captureController.requestScreenRefreshFrame()
             }
         }
     }
@@ -135,10 +141,10 @@ class CastMediaEngine(
         }
     }
 
-    fun onNetworkRestored() {
+    fun onNetworkRestored(forceIceRestart: Boolean = false) {
         scope.launch(rtcDispatcher) {
             stateMutex.withLock {
-                transport.onNetworkRestored()
+                transport.onNetworkRestored(forceIceRestart)
             }
         }
     }
@@ -204,7 +210,7 @@ class CastMediaEngine(
 
     suspend fun releaseAsync() {
         withEngineState {
-            stopAllLocked()
+            stopAllLocked(notifyIdle = false)
             transport.release()
             eglBase.release()
         }
@@ -243,12 +249,14 @@ class CastMediaEngine(
         )
     }
 
-    private fun stopAllLocked() {
+    private fun stopAllLocked(notifyIdle: Boolean = true) {
         try {
             stopTransportLocked()
         } finally {
             captureController.releaseProjection()
-            callbacks.onTransportChanged(TransportMode.IDLE)
+            if (notifyIdle) {
+                callbacks.onTransportChanged(TransportMode.IDLE)
+            }
         }
     }
 

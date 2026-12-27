@@ -1,6 +1,7 @@
 package com.shxzhy.cast.rtc
 
 import android.content.Context
+import android.os.SystemClock
 import com.shxzhy.cast.data.CastSource
 import com.shxzhy.cast.data.IceCandidatePayload
 import com.shxzhy.cast.data.IceServerConfig
@@ -69,6 +70,7 @@ internal class RtcTransport(
     private var currentSource: CastSource = CastSource.SCREEN
     private var currentQuality: QualityPreset = QualityPreset.FHD30
     private var iceRestartAttempts: Int = 0
+    private var lastIceRestartUptimeMs: Long = 0L
     private var softwareVideoFallbackUsed = false
 
     private var connected = false
@@ -223,15 +225,19 @@ internal class RtcTransport(
         }
     }
 
-    fun onNetworkRestored() {
-        if (sessionId.isEmpty()) return
+    fun onNetworkRestored(forceIceRestart: Boolean = false) {
+        if (sessionId.isEmpty() || !remoteDescriptionSet) return
         val pc = peerConnection ?: return
         val state = pc.iceConnectionState()
-        if (state == PeerConnection.IceConnectionState.DISCONNECTED ||
+        val needsRecovery = forceIceRestart ||
+            state == PeerConnection.IceConnectionState.DISCONNECTED ||
             state == PeerConnection.IceConnectionState.FAILED
-        ) {
-            scheduleRecovery("网络连接恢复重试失败", immediate = true)
+        if (!needsRecovery) return
+        val nowMs = SystemClock.uptimeMillis()
+        if (forceIceRestart && nowMs - lastIceRestartUptimeMs < MIN_NETWORK_RESTART_INTERVAL_MS) {
+            return
         }
+        scheduleRecovery("网络连接恢复重试失败", immediate = true)
     }
 
     fun detachVideoTrack() {
@@ -306,6 +312,7 @@ internal class RtcTransport(
         softwareVideoFallbackUsed = false
         connected = false
         iceRestartAttempts = 0
+        lastIceRestartUptimeMs = 0L
         remoteDescriptionSet = false
         pendingCandidates.clear()
         cancelTimers()
@@ -430,11 +437,16 @@ internal class RtcTransport(
         }
         val targetSession = sessionId
         iceRestartAttempts += 1
+        lastIceRestartUptimeMs = SystemClock.uptimeMillis()
         connected = false
         disconnectJob?.cancel()
         disconnectJob = null
         callbacks.onTransportChanged(TransportMode.CONNECTING)
-        val delayMs = if (immediate) 0L else iceRestartAttempts * RETRY_BACKOFF_STEP_MS
+        val delayMs = when {
+            immediate -> 0L
+            iceRestartAttempts == 1 -> INITIAL_RETRY_BACKOFF_MS
+            else -> (iceRestartAttempts - 1) * RETRY_BACKOFF_STEP_MS
+        }
         retryJob = scope.launch(rtcDispatcher) {
             if (delayMs > 0) delay(delayMs)
             retryJob = null
@@ -554,9 +566,11 @@ internal class RtcTransport(
     }
 
     companion object {
-        private const val DISCONNECT_GRACE_MS = 4000L
+        private const val DISCONNECT_GRACE_MS = 1500L
         private const val CONNECT_TIMEOUT_MS = 10_000L
-        private const val MAX_ICE_RESTART_ATTEMPTS = 3
+        private const val MAX_ICE_RESTART_ATTEMPTS = 4
+        private const val INITIAL_RETRY_BACKOFF_MS = 300L
         private const val RETRY_BACKOFF_STEP_MS = 1000L
+        private const val MIN_NETWORK_RESTART_INTERVAL_MS = 1500L
     }
 }

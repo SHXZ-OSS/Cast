@@ -18,6 +18,7 @@ interface VideoStageProps {
   stream: MediaStream | null;
   peer: ActiveCastPeer;
   transport: TransportMode;
+  reconnecting: boolean;
   getStats: () => Promise<RTCStatsReport | null>;
   onDisconnect: () => void;
 }
@@ -26,6 +27,7 @@ export function VideoStage({
   stream,
   peer,
   transport,
+  reconnecting,
   getStats,
   onDisconnect,
 }: VideoStageProps) {
@@ -274,6 +276,22 @@ export function VideoStage({
           className="pointer-events-none absolute inset-0 h-full w-full object-contain"
         />
       )}
+
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed top-5 left-1/2 z-45 -translate-x-1/2"
+      >
+        {reconnecting && stream && (
+          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/72 px-3.5 py-1.5 text-xs font-medium text-white/92 shadow-lg backdrop-blur-md">
+            <span
+              aria-hidden="true"
+              className="size-2 rounded-full bg-amber-400 motion-safe:animate-pulse"
+            />
+            <span>网络波动，正在恢复连接…</span>
+          </div>
+        )}
+      </div>
 
       {!stream && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-white/70">

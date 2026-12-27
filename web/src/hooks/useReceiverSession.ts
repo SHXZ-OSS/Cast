@@ -39,9 +39,11 @@ export function useReceiverSession(enabled: boolean) {
   const [activePeer, setActivePeer] = useState<ActiveCastPeer | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [transport, setTransport] = useState<TransportMode>("idle");
+  const [reconnecting, setReconnecting] = useState(false);
 
   const socketRef = useRef<SignalingSocket | null>(null);
   const mediaRef = useRef<CastReceiverMedia | null>(null);
+  const connectedOnceRef = useRef(false);
   const receiverNameRef = useRef(receiverName);
   const requireApprovalRef = useRef(requireApproval);
 
@@ -63,7 +65,18 @@ export function useReceiverSession(enabled: boolean) {
     const media = new CastReceiverMedia({
       sendSignal,
       onStream: setRemoteStream,
-      onTransportChange: setTransport,
+      onTransportChange: (mode) => {
+        setTransport(mode);
+        if (mode === "connected") {
+          connectedOnceRef.current = true;
+          setReconnecting(false);
+        } else if (mode === "connecting") {
+          setReconnecting(connectedOnceRef.current);
+        } else {
+          connectedOnceRef.current = false;
+          setReconnecting(false);
+        }
+      },
       onError: (msg) => notify(msg, "error"),
     });
     mediaRef.current = media;
@@ -260,6 +273,7 @@ export function useReceiverSession(enabled: boolean) {
     activePeer,
     remoteStream,
     transport,
+    reconnecting,
     updateReceiverName,
     toggleRequireApproval,
     refreshCode,

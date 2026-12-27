@@ -9,10 +9,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
@@ -41,11 +37,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CastForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val stopping = AtomicBoolean(false)
+    private val destroyed = AtomicBoolean(false)
 
     private lateinit var prefs: CastPreferences
     private var mediaEngine: CastMediaEngine? = null
     private var signalingClient: SignalingClient? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkMonitor: CastNetworkMonitor? = null
     private var elapsedJob: Job? = null
     private var connectJob: Job? = null
     private var stopJob: Job? = null
@@ -69,8 +66,10 @@ class CastForegroundService : Service() {
             callbacks = CastEngineCallbacks(
                 sendSignal = { envelope -> signalingClient?.send(envelope) },
                 onTransportChanged = { mode ->
-                    CastController.updateState { it.copy(transport = mode) }
-                    updateNotification()
+                    if (!destroyed.get()) {
+                        CastController.updateState { it.copy(transport = mode) }
+                        updateNotification()
+                    }
                 },
                 onError = { msg ->
                     serviceScope.launch {
@@ -90,6 +89,9 @@ class CastForegroundService : Service() {
                 },
             ),
         )
+        networkMonitor = CastNetworkMonitor(this) { forceIceRestart ->
+            mediaEngine?.onNetworkRestored(forceIceRestart)
+        }
         CastController.serviceRef = this
     }
 
@@ -107,7 +109,9 @@ class CastForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        unregisterNetworkCallback()
+        destroyed.set(true)
+        networkMonitor?.stop()
+        networkMonitor = null
         connectJob?.cancel()
         connectJob = null
         elapsedJob?.cancel()
@@ -123,6 +127,7 @@ class CastForegroundService : Service() {
         if (CastController.serviceRef === this) {
             CastController.serviceRef = null
         }
+        cancelNotification()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -248,7 +253,7 @@ class CastForegroundService : Service() {
         activeSystemAudio = params.systemAudioEnabled
         activeCompatibilityMode = params.compatibilityMode
         promoteForeground(params.source, params.micEnabled, params.systemAudioEnabled)
-        registerNetworkCallback()
+        networkMonitor?.start()
 
         connectJob?.cancel()
         connectJob = serviceScope.launch {
@@ -463,34 +468,10 @@ class CastForegroundService : Service() {
         }
     }
 
-    private fun registerNetworkCallback() {
-        if (networkCallback != null) return
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                mediaEngine?.onNetworkRestored()
-            }
-        }
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        runCatching {
-            cm.registerNetworkCallback(request, callback)
-            networkCallback = callback
-        }
-    }
-
-    private fun unregisterNetworkCallback() {
-        val cb = networkCallback ?: return
-        networkCallback = null
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return
-        runCatching { cm.unregisterNetworkCallback(cb) }
-    }
-
     private fun stopSessionAndSelf(sendStop: Boolean = true) {
         if (!stopping.compareAndSet(false, true)) return
         val gen = startGeneration
-        unregisterNetworkCallback()
+        networkMonitor?.stop()
         connectJob?.cancel()
         connectJob = null
         elapsedJob?.cancel()
@@ -515,6 +496,7 @@ class CastForegroundService : Service() {
             runCatching { engine?.stopAllAsync() }
             if (startGeneration == gen) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                cancelNotification()
                 stopSelf()
             }
         }
@@ -558,8 +540,15 @@ class CastForegroundService : Service() {
     }
 
     private fun updateNotification() {
+        if (destroyed.get() || stopping.get() || CastController.uiState.value.status == CastStatus.IDLE) {
+            return
+        }
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(CAST_NOTIFICATION_ID, buildCastNotification(this))
+    }
+
+    private fun cancelNotification() {
+        getSystemService(NotificationManager::class.java)?.cancel(CAST_NOTIFICATION_ID)
     }
 
     companion object {
