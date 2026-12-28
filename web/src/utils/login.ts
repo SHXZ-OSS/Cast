@@ -1,9 +1,12 @@
 const LOGIN_NEXT_KEY = "cast-login-next";
 
+// 控制字符、Unicode 格式字符与反斜杠会被 URL 解析器忽略或改写路径结构（与 utils/url.go LocalPath 保持一致）
+const UNSAFE_PATH_CHARS = /[\p{Cc}\p{Cf}\\]/u;
+
 function sanitizeLocalPath(value: string | null | undefined): string {
-  if (!value) return "";
+  if (!value || UNSAFE_PATH_CHARS.test(value)) return "";
   const trimmed = value.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
     return "";
   }
   return trimmed;

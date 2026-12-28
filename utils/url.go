@@ -2,7 +2,9 @@ package utils
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
+	"unicode"
 )
 
 // RequestScheme 返回请求的外部协议
@@ -44,12 +46,21 @@ func CookieName(req *http.Request, name string) string {
 	return name
 }
 
-// LocalPath 校验并返回安全的站内相对路径
+// LocalPath 校验并返回安全的站内相对路径，拒绝协议相对地址、反斜杠、控制字符与 Unicode 格式字符（与 web/src/utils/login.ts 保持一致）
 func LocalPath(raw string) string {
-	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") && !strings.ContainsAny(raw, "\\\r\n") {
-		return raw
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return ""
 	}
-	return ""
+	for _, r := range raw {
+		if r == '\\' || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ""
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return ""
+	}
+	return raw
 }
 
 func firstHeaderToken(raw string) string {
