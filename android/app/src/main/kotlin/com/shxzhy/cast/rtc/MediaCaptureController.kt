@@ -41,6 +41,8 @@ internal class MediaCaptureController(
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
     private var screenCapturer: ReusableScreenCapturer? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var lastDisplayRotation: Int = -1
@@ -55,6 +57,8 @@ internal class MediaCaptureController(
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+
+    @Volatile
     private var currentSource: CastSource = CastSource.SCREEN
     private var currentQuality: QualityPreset = QualityPreset.FHD30
     private var micEnabled: Boolean = false
@@ -90,6 +94,12 @@ internal class MediaCaptureController(
     }
 
     fun hasMediaProjection(): Boolean = hasProjection
+
+    fun requestScreenRefreshFrame() {
+        if (currentSource == CastSource.SCREEN) {
+            screenCapturer?.requestRefreshFrame()
+        }
+    }
 
     fun updateConfig(source: CastSource, mic: Boolean, systemAudio: Boolean) {
         currentSource = source

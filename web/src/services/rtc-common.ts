@@ -1,8 +1,11 @@
 import type { IceServerConfig, SignalingEnvelope, TransportMode } from "@/types/cast";
 
-const MAX_ICE_RESTART_ATTEMPTS = 3;
-const DISCONNECT_GRACE_MS = 4000;
+const MAX_ICE_RESTART_ATTEMPTS = 4;
+const DISCONNECT_GRACE_MS = 1500;
 const CONNECT_TIMEOUT_MS = 10_000;
+const INITIAL_RETRY_BACKOFF_MS = 300;
+const RETRY_BACKOFF_STEP_MS = 1000;
+const MIN_NETWORK_RESTART_INTERVAL_MS = 1500;
 
 type RtcLinkState = "connected" | "failed" | "disconnected" | "pending";
 
@@ -49,20 +52,36 @@ export class RtcSession {
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private remoteDescriptionReady = false;
   private connected = false;
+  private wentOffline = false;
   private iceRestartAttempts = 0;
+  private lastIceRestartAt = 0;
 
   private connectTimer: number | null = null;
   private disconnectTimer: number | null = null;
   private retryTimer: number | null = null;
 
-  private readonly handleOnline = () => {
-    if (this.role !== "offerer" || !this.pc || !this.sessionId) {
+  private readonly handleOffline = () => {
+    if (this.role !== "offerer" || !this.sessionId) {
       return;
     }
+    this.wentOffline = true;
+  };
+
+  private readonly handleOnline = () => {
     if (
-      this.pc.iceConnectionState === "disconnected" ||
-      this.pc.iceConnectionState === "failed"
+      this.role !== "offerer" ||
+      !this.pc ||
+      !this.sessionId ||
+      !this.remoteDescriptionReady
     ) {
+      return;
+    }
+    const needRestart =
+      this.wentOffline ||
+      this.pc.iceConnectionState === "disconnected" ||
+      this.pc.iceConnectionState === "failed";
+    this.wentOffline = false;
+    if (needRestart) {
       this.scheduleIceRestart(this.sessionId, 0);
     }
   };
@@ -89,6 +108,7 @@ export class RtcSession {
     this.pc = pc;
 
     if (this.role === "offerer" && typeof window !== "undefined") {
+      window.addEventListener("offline", this.handleOffline);
       window.addEventListener("online", this.handleOnline);
     }
 
@@ -116,6 +136,7 @@ export class RtcSession {
       switch (readRtcLinkState(pc)) {
         case "connected":
           this.connected = true;
+          this.wentOffline = false;
           this.iceRestartAttempts = 0;
           this.clearTimers();
           this.callbacks.onTransportChange("connected");
@@ -188,11 +209,14 @@ export class RtcSession {
 
   close(): void {
     if (typeof window !== "undefined") {
+      window.removeEventListener("offline", this.handleOffline);
       window.removeEventListener("online", this.handleOnline);
     }
     this.sessionId = "";
     this.connected = false;
+    this.wentOffline = false;
     this.iceRestartAttempts = 0;
+    this.lastIceRestartAt = 0;
     this.remoteDescriptionReady = false;
     this.pendingCandidates = [];
     this.clearTimers();
@@ -215,15 +239,25 @@ export class RtcSession {
     errorMessage = "媒体连接建立失败，请重试",
   ): void {
     if (this.retryTimer !== null || this.sessionId !== sessionId || !this.pc) return;
+    const now = Date.now();
+    if (delayMs === 0 && now - this.lastIceRestartAt < MIN_NETWORK_RESTART_INTERVAL_MS) {
+      return;
+    }
     if (this.iceRestartAttempts >= MAX_ICE_RESTART_ATTEMPTS) {
       this.clearTimers();
       this.callbacks.onError(errorMessage);
       return;
     }
     this.iceRestartAttempts += 1;
+    this.lastIceRestartAt = now;
     this.connected = false;
+    this.disconnectTimer = clearWindowTimer(this.disconnectTimer);
     this.callbacks.onTransportChange("connecting");
-    const waitMs = delayMs ?? this.iceRestartAttempts * 1000;
+    const waitMs =
+      delayMs ??
+      (this.iceRestartAttempts === 1
+        ? INITIAL_RETRY_BACKOFF_MS
+        : (this.iceRestartAttempts - 1) * RETRY_BACKOFF_STEP_MS);
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = null;
       if (!this.isActiveFor(sessionId)) return;

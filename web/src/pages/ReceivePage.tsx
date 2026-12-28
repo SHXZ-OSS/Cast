@@ -18,6 +18,7 @@ export default function ReceivePage() {
           stream={session.remoteStream}
           peer={session.activePeer}
           transport={session.transport}
+          reconnecting={session.reconnecting}
           getStats={session.getMediaStats}
           onDisconnect={session.disconnectPeer}
         />

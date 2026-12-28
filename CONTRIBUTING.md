@@ -209,7 +209,8 @@ api/routes
 
 - 底层直接使用 `io.github.webrtc-sdk:android`（标准 `org.webrtc.*` 包）。
 - `CastMediaEngine` 通过单线程 `rtcDispatcher = Dispatchers.IO.limitedParallelism(1)` + `stateMutex` 串行化全部会话、采集与传输状态迁移；WebRTC 与 Compose 回调只投递命令，不在回调线程直接改状态。
-- `ReusableScreenCapturer` 复用单次授权的 `MediaProjection` 与 `VirtualDisplay`，投屏中热切换屏幕/摄像头不重复弹窗。
+- `ReusableScreenCapturer` 复用单次授权的 `MediaProjection` 与 `VirtualDisplay`，支持投屏中热切换屏幕/摄像头不重复弹窗，并在静态画面变化后自动短时补帧与低频保活，避免翻页单帧丢包后编码器阻塞关键帧输出。
+- `CastNetworkMonitor` 通过 `registerDefaultNetworkCallback` 监听默认网络切换、断网恢复与 IP/路由变更并提前触发 ICE Restart，同时在 Android 10+ 投屏期间持有 `WIFI_MODE_FULL_LOW_LATENCY` 锁降低移动漫游与 Wi-Fi 休眠丢包。
 - `SystemAudioCapturer`（Android 10+）通过 `JavaAudioDeviceModule.AudioBufferCallback` 将 `AudioPlaybackCapture` 的 16-bit PCM 音频非阻塞混入 WebRTC 录制缓冲区，支持麦克风关闭时仅传系统内录、开启时自然混音。
 - `CastCameraCapturer` 基于 CameraX 固定主摄前后切换，支持双指平滑缩放与前置镜面反转。
 - `HttpClients` 维护全局复用单例 `OkHttpClient`（普通请求与 300 秒下载专用客户端），禁止在每次会话或挑战中新建未回收的 `OkHttpClient`。
@@ -311,7 +312,7 @@ docs(contributing): 补全三端架构与开发规范
 | Web RTC 引擎与统计 | `web/src/services/{rtc-common,rtc-sender,rtc-receiver,rtc-stats}.ts` |
 | Web 会话状态机 | `web/src/hooks/{useReceiverSession,useSenderSession}.ts` |
 | Web 路由与管理后台 | `web/src/router/`、`web/src/pages/admin/`、`web/src/components/admin/` |
-| Android 服务与状态控制 | `android/app/src/main/kotlin/com/shxzhy/cast/rtc/{CastForegroundService,CastController}.kt` |
+| Android 服务与状态控制 | `android/app/src/main/kotlin/com/shxzhy/cast/rtc/{CastForegroundService,CastController,CastNetworkMonitor}.kt` |
 | Android 媒体引擎与采集 | `android/app/src/main/kotlin/com/shxzhy/cast/rtc/{CastMediaEngine,RtcTransport,MediaCaptureController,ReusableScreenCapturer,CastCameraCapturer,SystemAudioCapturer}.kt` |
 | Android 更新与日志导出 | `android/app/src/main/kotlin/com/shxzhy/cast/data/{AppUpdater,CastLogs,HttpClients}.kt` |
 
